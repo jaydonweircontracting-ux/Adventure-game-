@@ -1420,7 +1420,7 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
   // The saved axis keeps each deck aligned with its crossing direction;
   // every water tile in a multi-tile span receives the same profile.
   for(const br of placedBridgeTiles(world)){
-    const bwy=renderSurfaceElevation(br.tx+.5,br.ty+.5)+0.06;
+    const bwy=waterSurfaceY('water',renderSurfaceElevation(br.tx+.5,br.ty+.5))+0.06;
     const narrow=br.style==='narrow-stream';
     const deckWidth=br.style==='narrow-stream' ? 0.54 : br.style==='footbridge' ? 0.7 : 0.94;
     const count=br.style==='narrow-stream'?2:br.style==='footbridge'?3:br.style==='stone'?4:br.style==='large-road'?5:br.style==='wide-river'?6:4;
@@ -1454,7 +1454,7 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
   // water beside the bank: a plank deck just above the water surface
   // with four corner posts, so a dock reads as a pier, not a bridge.
   for (const dk of placedDockTiles(world)) {
-    const dwy = renderSurfaceElevation(dk.tx + .5, dk.ty + .5) + .06;
+    const dwy = waterSurfaceY('water', renderSurfaceElevation(dk.tx + .5, dk.ty + .5)) + .06;
     const deck: Vec3 = [.55, .4, .22];
     quad([dk.tx + .03, dwy, dk.ty + .03], [dk.tx + .97, dwy, dk.ty + .03], [dk.tx + .97, dwy, dk.ty + .97], [dk.tx + .03, dwy, dk.ty + .97], deck);
     for (const [px, pz] of [[.08, .08], [.92, .08], [.08, .92], [.92, .92]] as const) {
@@ -1465,7 +1465,7 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
   // disc poking out of the water per tile, sized by the tile hash so
   // a run of stones reads as separate rocks, not a paved deck.
   for (const st of placedSteppingStoneTiles(world)) {
-    const swy = renderSurfaceElevation(st.tx + .5, st.ty + .5) + .02;
+    const swy = waterSurfaceY('water', renderSurfaceElevation(st.tx + .5, st.ty + .5)) + .02;
     const s = .6 + hash2(st.tx * 1.7 + 3, st.ty * 2.3 + 5) * .2;
     const shade = .42 + hash2(st.tx * 3.3 + 7, st.ty * 1.9 + 11) * .1;
     houseBox(st.tx + .5, st.ty + .5, s, .09, s, swy, [shade, shade + .02, shade + .03]);
@@ -1513,9 +1513,11 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
     }
     // Rapids: two short white streaks aligned to the current, offset
     // either side of the centreline, on the steep tiles.
+    // BUILD 1136: streaks ride the flat water surface (0.067), not the
+    // buried riverbed elevation — the old sample put them ~1.2 under it.
     for (const f of riverVisuals1134.rapids) {
       if (effTerrain(f.x, f.y) !== 'water') continue;
-      const wy = renderSurfaceElevation(f.x + 0.5, f.y + 0.5) + 0.067;
+      const wy = waterSurfaceY('water', renderSurfaceElevation(f.x + 0.5, f.y + 0.5)) + 0.067;
       const dl = Math.hypot(f.dx, f.dy) || 1, ux = f.dx / dl, uz = f.dy / dl;
       const px = -uz, pz = ux;
       const cx = f.x + 0.5, cz = f.y + 0.5;
@@ -1534,7 +1536,7 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
     // denser foam streaks on the site tile itself.
     for (const f of riverVisuals1134.waterfalls) {
       if (effTerrain(f.x, f.y) !== 'water') continue;
-      const wy = renderSurfaceElevation(f.x + 0.5, f.y + 0.5);
+      const wy = waterSurfaceY('water', renderSurfaceElevation(f.x + 0.5, f.y + 0.5));
       const dl = Math.hypot(f.dx, f.dy) || 1, ux = f.dx / dl, uz = f.dy / dl;
       const px = -uz, pz = ux;
       const cx = f.x + 0.5, cz = f.y + 0.5;
@@ -1546,7 +1548,7 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
         [ex + hx, wy + 0.03 + h, ez + hz], [ex - hx, wy + 0.03 + h, ez - hz], FALL_WHITE);
       // Foam pool on the tile just downstream.
       const qx = f.x + f.dx + 0.5, qz = f.y + f.dy + 0.5;
-      const py = renderSurfaceElevation(qx, qz) + 0.07;
+      const py = waterSurfaceY('water', renderSurfaceElevation(qx, qz)) + 0.07;
       quad([qx - 0.4, py, qz - 0.4], [qx + 0.4, py, qz - 0.4], [qx + 0.4, py, qz + 0.4], [qx - 0.4, py, qz + 0.4], FALL_WHITE);
       // Denser streaks on the site tile.
       const sy = wy + 0.068;

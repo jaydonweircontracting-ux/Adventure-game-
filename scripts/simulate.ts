@@ -17917,9 +17917,10 @@ console.log('Testing river visuals — depth variation, waterfalls, rapids, foam
   // Minimap water colour is untouched (M1053/M1054 pin).
   assert(MM1134.terrainColor3d('water') === '#2a5aaa', 'M1134: minimap water is still #2a5aaa');
   // Renderer proof: the overlay pass emits the waterfall pool, the
-  // cascade sheet and a rapids streak near the river:34 fall. Heights
-  // come from surfaceElevation, as the renderer samples them — the
-  // valley floor here sits near -1.4, never at y=0.
+  // cascade sheet and a rapids streak near the river:34 fall. BUILD
+  // 1136: the water surface is flat at y=0 — the valley floor sits
+  // near -1.4 BELOW it, so the pool/sheet/streak heights below are
+  // the flat-water offsets, not the buried riverbed elevation.
   const verts1134 = WR1134.buildWorldVertices(w1134, { x: 19, y: 175 });
   const eff1134 = WT1134.effTerrainFor(w1134);
   const near1134 = (x: number, z: number, y: number, r: number, g: number, b: number, tol: number): boolean => {
@@ -17933,10 +17934,10 @@ console.log('Testing river visuals — depth variation, waterfalls, rapids, foam
   assert(fall1134 !== undefined, 'M1134: the river:34 waterfall exists for the render probe (setup)');
   if (fall1134) {
     const pcx1134 = fall1134.x + fall1134.dx + 0.5, pcz1134 = fall1134.y + fall1134.dy + 0.5;
-    assert(near1134(pcx1134, pcz1134, WT1134.surfaceElevation(eff1134, pcx1134, pcz1134) + 0.07, 0.88, 0.93, 0.94, 0.45), 'M1134: the waterfall foam pool renders at the downstream tile');
+    assert(near1134(pcx1134, pcz1134, 0.07, 0.88, 0.93, 0.94, 0.45), 'M1134: the waterfall foam pool renders at the downstream tile (BUILD 1136: flat water — pool at 0.07)');
     const dl1134 = Math.hypot(fall1134.dx, fall1134.dy), ux1134 = fall1134.dx / dl1134, uz1134 = fall1134.dy / dl1134;
     const ex1134 = fall1134.x + 0.5 + ux1134 * 0.5, ez1134 = fall1134.y + 0.5 + uz1134 * 0.5;
-    const wy1134 = WT1134.surfaceElevation(eff1134, fall1134.x + 0.5, fall1134.y + 0.5);
+    const wy1134 = 0; // BUILD 1136: flat water surface at y=0
     let sheet1134 = false;
     for (let i = 0; i + 5 < verts1134.length; i += 6) {
       if (Math.abs(verts1134[i] - ex1134) < 0.45 && Math.abs(verts1134[i + 2] - ez1134) < 0.45 && verts1134[i + 1] > wy1134 + 0.3 && verts1134[i + 1] < wy1134 + 0.95
@@ -17947,7 +17948,7 @@ console.log('Testing river visuals — depth variation, waterfalls, rapids, foam
   const rap1134 = visuals1134.rapids[0];
   assert(rap1134 !== undefined, 'M1134: a rapids tile exists for the render probe (setup)');
   if (rap1134) {
-    assert(near1134(rap1134.x + 0.5, rap1134.y + 0.5, WT1134.surfaceElevation(eff1134, rap1134.x + 0.5, rap1134.y + 0.5) + 0.067, 0.78, 0.9, 0.9, 0.4), 'M1134: a rapids foam streak renders on the steep tile');
+    assert(near1134(rap1134.x + 0.5, rap1134.y + 0.5, 0.067, 0.78, 0.9, 0.9, 0.4), 'M1134: a rapids foam streak renders on the steep tile (BUILD 1136: flat water — streak at 0.067)');
   }
   // --- 24h M1069 IDENTICAL to the 1126 base (visuals only — the sim
   // never calls riverVisuals, so the fresh-world sim is structurally
