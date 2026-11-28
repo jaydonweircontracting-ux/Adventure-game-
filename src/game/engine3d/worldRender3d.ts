@@ -77,6 +77,43 @@ export function waterSurfaceY(terrain: string, sampledY: number, ringOffset = 0)
   return (isWaterSurfaceTerrain(terrain) ? 0 : sampledY) + ringOffset;
 }
 
+export interface RiverCornerBridge { a: { x: number; y: number }; b: { x: number; y: number }; px: number; pz: number; y: number; color: Vec3; }
+
+/** BUILD 1137 (0x3A): river corner bridges — one continuous channel.
+ * Measured on the default world (diag-1137): 78% of centreline steps
+ * run diagonally and 532 of 1435 river water tiles touch the channel
+ * ONLY diagonally, so per-tile water quads read as a chain of blue
+ * squares touching at points, with green land wedges between them
+ * (photo 1). Each bridge is a flat diamond centred on the shared
+ * corner of a diagonally-adjacent water pair, at water level +0.01
+ * (above the water quads, below the 0.02 foam — same layering the
+ * foam strips already use), coloured by the pair's mean depth, so
+ * the channel reads as one unbroken flat surface at a single level.
+ * Where the bank rises above it the land hides the diamond, so the
+ * banks stay the channel walls. River tiles only (depths) — the ocean
+ * is already one sheet and placed water is a pool. A fully-water 2x2
+ * needs no bridge and is skipped. Pure: the builder emits one quad
+ * per bridge; the L2 bundle asserts the list directly. */
+export function riverCornerBridges(world: IsoWorld, centerX: number, centerY: number, half: number): RiverCornerBridge[] {
+  const visuals = riverVisuals(world);
+  const eff = effTerrainFor(world);
+  const depthByKey = new Map<number, number>();
+  for (const d of visuals.depths) depthByKey.set((d.x + 2048) * 4096 + (d.y + 2048), d.depth);
+  const depthColor = (d: number): Vec3 => [0.16 + (0.07 - 0.16) * d, 0.48 + (0.25 - 0.48) * d, 0.59 + (0.43 - 0.59) * d];
+  const out: RiverCornerBridge[] = [];
+  for (const d of visuals.depths) {
+    if (d.x < centerX - half || d.x > centerX + half || d.y < centerY - half || d.y > centerY + half) continue;
+    for (const [dx, dy] of [[1, 1], [1, -1]] as const) {
+      if (eff(d.x + dx, d.y + dy) !== 'water') continue;
+      if (eff(d.x + dx, d.y) === 'water' && eff(d.x, d.y + dy) === 'water') continue;
+      const db = depthByKey.get((d.x + dx + 2048) * 4096 + (d.y + dy + 2048));
+      if (db === undefined) continue;
+      out.push({ a: { x: d.x, y: d.y }, b: { x: d.x + dx, y: d.y + dy }, px: d.x + 1, pz: d.y + (dy > 0 ? 1 : 0), y: 0.01, color: depthColor((d.depth + db) / 2) });
+    }
+  }
+  return out;
+}
+
 // BUILD 988 distance fog: ground-plane range (tiles from the player)
 // over which world geometry fades to the horizon colour. BUILD 1005:
 // fog pushed out to the 240-tile view edge (Minecraft-style render
@@ -567,6 +604,14 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
       const w=Math.min(VIEW_BAND_CELL,bx1+1-x), d=Math.min(VIEW_BAND_CELL,by1+1-y);
       quadCellMixed(x,x+w-1,y,y+d-1,VIEW_BAND_Y,renderTf);
       if(x+VIEW_BAND_CELL>bx1)yield;
+    }
+    // BUILD 1137 (0x3A): corner bridges for the river channels — one
+    // quad per bridge from riverCornerBridges, emitted here after the
+    // band ground so the diamonds ride the same rebuild as the water
+    // quads they connect. Band rect only (±64): past that a 1-tile
+    // gap is sub-pixel and the far rings centre-sample anyway.
+    for(const b of riverCornerBridges(world,Math.floor(center.x),Math.floor(center.y),VIEW_BAND_HALF)){
+      quad([b.px,b.y,b.pz-0.5],[b.px+0.5,b.y,b.pz],[b.px,b.y,b.pz+0.5],[b.px-0.5,b.y,b.pz],b.color);
     }
     function* fillCells(x0:number,x1:number,y0:number,y1:number,cell:number,y:number,tf:(x:number,y:number)=>string):Generator<void,void,void>{
       for(let yy=y0;yy<=y1;yy+=cell){ for(let xx=x0;xx<=x1;xx+=cell){
@@ -1506,10 +1551,37 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
     };
     for (const d of riverVisuals1134.depths) {
       if (effTerrain(d.x, d.y) !== 'water') continue;
-      if (effTerrain(d.x, d.y - 1) !== 'water') edgeStrip(d.x, d.y, 'n');
-      if (effTerrain(d.x, d.y + 1) !== 'water') edgeStrip(d.x, d.y, 's');
-      if (effTerrain(d.x - 1, d.y) !== 'water') edgeStrip(d.x, d.y, 'w');
-      if (effTerrain(d.x + 1, d.y) !== 'water') edgeStrip(d.x, d.y, 'e');
+      // BUILD 1137 (0x3A): no foam on an edge that faces the wedge of
+      // a diagonal water link — the corner bridge covers that wedge,
+      // so the strip would draw a white rung across the channel and
+      // each tile would keep its white frame. Foam runs only along the
+      // channel's outer banks. An edge faces such a wedge exactly when
+      // the tile diagonally beyond the edge's neighbour is water.
+      const diag = (dx: number, dy: number): boolean => effTerrain(d.x + dx, d.y + dy) === 'water';
+      if (effTerrain(d.x, d.y - 1) !== 'water' && !diag(1, -1) && !diag(-1, -1)) edgeStrip(d.x, d.y, 'n');
+      if (effTerrain(d.x, d.y + 1) !== 'water' && !diag(1, 1) && !diag(-1, 1)) edgeStrip(d.x, d.y, 's');
+      if (effTerrain(d.x - 1, d.y) !== 'water' && !diag(-1, 1) && !diag(-1, -1)) edgeStrip(d.x, d.y, 'w');
+      if (effTerrain(d.x + 1, d.y) !== 'water' && !diag(1, 1) && !diag(1, -1)) edgeStrip(d.x, d.y, 'e');
+      // BUILD 1137 (0x3A): vertical skirt sealing the water/bank seam.
+      // The flat water sits at y=0 but the bank's land corners dip
+      // below 0, so from an oblique angle the sky showed through the
+      // slit between the water quad's edge and the land quad's edge
+      // (pale sky-coloured triangles at the tile corners, exact sky
+      // gradient match in the probe). The skirt runs from y=0 down to
+      // the land height at each corner (clamped to 0), in the tile's
+      // depth colour, so it reads as the channel wall. The seal is
+      // exact: its top edge is the water edge and its bottom edge is
+      // the land edge (waterSurfaceY is identity for land).
+      const wc: Vec3 = [0.16 + (0.07 - 0.16) * d.depth, 0.48 + (0.25 - 0.48) * d.depth, 0.59 + (0.43 - 0.59) * d.depth];
+      const skirt = (x0: number, z0: number, x1: number, z1: number): void => {
+        const h0 = Math.min(0, surfAt(x0, z0)), h1 = Math.min(0, surfAt(x1, z1));
+        if (h0 >= -0.02 && h1 >= -0.02) return;
+        quad([x0, 0, z0], [x1, 0, z1], [x1, h1, z1], [x0, h0, z0], wc);
+      };
+      if (effTerrain(d.x, d.y - 1) !== 'water') skirt(d.x, d.y, d.x + 1, d.y);
+      if (effTerrain(d.x, d.y + 1) !== 'water') skirt(d.x, d.y + 1, d.x + 1, d.y + 1);
+      if (effTerrain(d.x - 1, d.y) !== 'water') skirt(d.x, d.y, d.x, d.y + 1);
+      if (effTerrain(d.x + 1, d.y) !== 'water') skirt(d.x + 1, d.y, d.x + 1, d.y + 1);
     }
     // Rapids: two short white streaks aligned to the current, offset
     // either side of the centreline, on the steep tiles.
