@@ -168,6 +168,45 @@ function emitTuft(triV: TriV, p: TuftParams, originX: number, originZ: number, b
   }
 }
 
+// BUILD 1138 (0x3B): bank reeds — the same baked tuft mesh as grass,
+// recoloured straw-yellow at the tips over reed green, and grown
+// ~1.35x taller. Same shader formula as tuftColor (gradient × value
+// noise), only the palette differs, so a reed reads as waterside
+// vegetation rather than a taller lawn tuft.
+export const REED_COLOR: V3 = [0.72, 0.78, 0.35]; // tip (v=1)
+export const REED_COLOR2: V3 = [0.35, 0.48, 0.18]; // base (v=0)
+export const REED_DENSITY = 0.3;
+
+function reedColor(v: number, wx: number, wz: number): V3 {
+  const n = grassNoise(wx, wz);
+  return [
+    clamp01(mix(REED_COLOR[0], REED_COLOR2[0], 1 - v) * mix(REED_COLOR[0], REED_COLOR2[0], n)),
+    clamp01(mix(REED_COLOR[1], REED_COLOR2[1], 1 - v) * mix(REED_COLOR[1], REED_COLOR2[1], n)),
+    clamp01(mix(REED_COLOR[2], REED_COLOR2[2], 1 - v) * mix(REED_COLOR[2], REED_COLOR2[2], n)),
+  ];
+}
+
+function emitReedTuft(triV: TriV, p: TuftParams, originX: number, originZ: number, baseY = 0): void {
+  const cos = Math.cos(p.rot);
+  const sin = Math.sin(p.rot);
+  const { positions, uvs, indices } = p.mesh;
+  for (let i = 0; i < indices.length; i += 3) {
+    const vs: V3[] = [];
+    const cs: V3[] = [];
+    for (let k = 0; k < 3; k++) {
+      const vi = indices[i + k];
+      const lx = positions[vi * 3] * p.scale;
+      const ly = positions[vi * 3 + 1] * p.scale;
+      const lz = positions[vi * 3 + 2] * p.scale;
+      const wx = originX + p.ox + lx * cos + lz * sin;
+      const wz = originZ + p.oz - lx * sin + lz * cos;
+      vs.push([wx, baseY + 0.01 + ly, wz]);
+      cs.push(reedColor(uvs[vi * 2 + 1], wx, wz));
+    }
+    triV(vs[0], cs[0], vs[1], cs[1], vs[2], cs[2]);
+  }
+}
+
 // Tiles that must never carry a natural tuft: anything already occupied
 // (walls, trees, rocks, crates, stalls, houses — generated or placed), so
 // blades never clip through solid geometry. Grass terrain under a house
@@ -242,6 +281,24 @@ export function emitNaturalGrass(
       // through it (the bush loop in Engine3DWorldView renders the
       // bush; this keeps the blades out of it).
       if (generatedBushAt(x, y)) continue;
+      // BUILD 1138 (0x3B): bank reeds — a taller yellow-green tuft
+      // on a grass tile that touches water, clustered toward the
+      // water edge. Reference photo 6 shows forest meeting water;
+      // the reeds put vegetation at the waterline without blocking
+      // the channel (water tiles never carry one) or crossings
+      // (bridge/dock/stone tiles are blocked above). Density 0.3 by
+      // tile hash, independent of the grass-tuft hash, so a bank tile
+      // can carry both — denser vegetation at the waterline is the
+      // natural read.
+      if (hashTile(x * 7 + 3, y * 7 - 5) < REED_DENSITY) {
+        const wdx = effTerrain(x + 1, y) === 'water' ? 1 : effTerrain(x - 1, y) === 'water' ? -1 : 0;
+        const wdy = effTerrain(x, y + 1) === 'water' ? 1 : effTerrain(x, y - 1) === 'water' ? -1 : 0;
+        if (wdx !== 0 || wdy !== 0) {
+          const rp = tuftParamsForTile(x, y);
+          emitReedTuft(triV, { ...rp, ox: wdx * 0.28, oz: wdy * 0.28, scale: rp.scale * 1.35 },
+            x + 0.5, y + 0.5, surfaceElevation(effTerrain, x + 0.5 + wdx * 0.28, y + 0.5 + wdy * 0.28));
+        }
+      }
       const p = naturalTuftForTile(x, y);
       if (!p) continue;
       // BUILD 1034: the tuft grows from the heightfield at its tile.

@@ -34,7 +34,7 @@ import {
   placedDockTiles, placedSteppingStoneTiles, placedEmbankmentTiles,
   placedFarmKeyInts, placedFenceTiles, seedRectForHut, removeAt, tileKeyInt,
 } from './placements';
-import { riverVisuals } from './rivers';
+import { riverVisuals, riverSandInsetForTile } from './rivers';
 import { gardenFencesFor, gardenPlantsFor } from './gardens';
 import { type LandmarkKind } from './settlements';
 import { emitNaturalGrass, emitPlacedGrass, blockedTiles } from './grassTufts';
@@ -323,6 +323,27 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
   // boundary; no single chunk may run long (the driver budgets ~10ms
   // while the player moves). The synchronous wrapper below runs the
   // generator to completion for the sim and the first frame.
+  // BUILD 1138 (0x3B): sand fringe — the set of ground corners that
+  // touch a water tile (one pre-pass over the window; a corner is in
+  // the set when any of its four neighbour tiles is water). Land
+  // corners in this set, on bank tiles that belong to a landmass
+  // (>=3 land orthogonal neighbours — see landN below), render in
+  // sand instead of the tile's terrain colour: the bank reads as a
+  // sand strip along the waterline instead of grass running to the
+  // water. The rule is per-corner, so adjacent tiles agree exactly
+  // (no seams), and it matches the 1117 pattern: the sand lives in
+  // the river mesh, not in the terrain classification of a whole
+  // land tile. (A fringe on every land tile was tried first: 210
+  // one-tile braid strips went fully sand and read as tan rectangles
+  // — diag-1138d. The >=3 rule keeps 0 fully-sand tiles.)
+  const waterCornerSet = new Set<number>();
+  for (let wy = minY; wy <= maxY; wy++) for (let wx = minX; wx <= maxX; wx++) {
+    if (effTerrain(wx, wy) !== 'water') continue;
+    waterCornerSet.add((wx + 2048) * 4096 + (wy + 2048));
+    waterCornerSet.add((wx + 1 + 2048) * 4096 + (wy + 2048));
+    waterCornerSet.add((wx + 2048) * 4096 + (wy + 1 + 2048));
+    waterCornerSet.add((wx + 1 + 2048) * 4096 + (wy + 1 + 2048));
+  }
   for(let y=minY;y<=maxY;y++) for(let x=minX;x<=maxX;x++) {
     // BUILD 1034: display terrain (shores + stone, via renderTerrain)
     // and the heightfield: every ground corner sits on the shared
@@ -343,8 +364,22 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
     // edge is invisible because the band cells beyond it sample the
     // same field at their own corners.
     const waterSurface = isWaterSurfaceTerrain(terrain);
+    // BUILD 1138: sand fringe only on bank tiles that belong to a
+    // landmass (>=3 land orthogonal neighbours). A one-tile land
+    // strip in a diagonal braid has only 2 — fringing it turns the
+    // whole strip sand (diag-1138d: 210 fully-sand tiles without
+    // this rule, 0 with it). Bank tiles keep the fringe.
+    const landN = waterSurface ? 4 : (effTerrain(x, y - 1) !== 'water' ? 1 : 0)
+      + (effTerrain(x, y + 1) !== 'water' ? 1 : 0)
+      + (effTerrain(x - 1, y) !== 'water' ? 1 : 0)
+      + (effTerrain(x + 1, y) !== 'water' ? 1 : 0);
     const colAt=(cx:number,cy:number):Vec3=>{
       if(waterSurface)return c;
+      if(landN >= 3 && waterCornerSet.has((cx+2048)*4096+(cy+2048))){
+        const t=tintAt('sand',cx,cy);
+        const s=COLORS.sand;
+        return [s[0]+t[0],s[1]+t[1],s[2]+t[2]];
+      }
       const t=tintAt(terrain,cx,cy);
       return [c[0]+t[0],c[1]+t[1],c[2]+t[2]];
     };
@@ -1540,17 +1575,53 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
     // along every edge that faces land. Keep foam on the same level
     // water surface (+0.02); sampling the sloped bank here raised the
     // foam into the same triangular wedges as the old water mesh.
-    const edgeStrip = (x: number, y: number, edge: 'n' | 's' | 'e' | 'w'): void => {
+    // BUILD 1138 (0x3B): a sand strip hugs the water side of each
+    // bank edge first (edge → sandW), and the foam rides inside it
+    // (sandW → sandW+0.12) — the waterline reads as a sand beach with
+    // a foam line, like the references' sandy banks, instead of foam
+    // straight on grass. sandW varies smoothly along the course
+    // (riverSandInsetForTile), so the visible blue width narrows and
+    // widens instead of reading as a uniform band. Sand and foam
+    // share the 1137 wedge rule: no strip on an edge facing a
+    // diagonal water link, where the corner bridge covers the wedge.
+    // (The strips were briefly removed after the tan rectangles in
+    // the probe were misattributed to them; a pixel comparison of
+    // the 1137 and 1138 oblique shots showed the rectangles are
+    // pre-existing — 115 vs 118 tan pixels in the same river band,
+    // same mean colour — the riverside roads/shore, not the strips.)
+    const SAND_EDGE: Vec3 = [0.68, 0.59, 0.39];
+    const edgeStrip = (x: number, y: number, edge: 'n' | 's' | 'e' | 'w', from: number, to: number, color: Vec3): void => {
       const cx = edge === 'e' ? x + 0.93 : edge === 'w' ? x + 0.07 : x + 0.5;
       const cz = edge === 's' ? y + 0.93 : edge === 'n' ? y + 0.07 : y + 0.5;
       const sy = waterSurfaceY('foam', renderSurfaceElevation(cx, cz)) + 0.02;
-      if (edge === 'n') quad([x + 0.03, sy, y + 0.03], [x + 0.97, sy, y + 0.03], [x + 0.97, sy, y + 0.15], [x + 0.03, sy, y + 0.15], FOAM_EDGE);
-      else if (edge === 's') quad([x + 0.03, sy, y + 0.85], [x + 0.97, sy, y + 0.85], [x + 0.97, sy, y + 0.97], [x + 0.03, sy, y + 0.97], FOAM_EDGE);
-      else if (edge === 'w') quad([x + 0.03, sy, y + 0.03], [x + 0.15, sy, y + 0.03], [x + 0.15, sy, y + 0.97], [x + 0.03, sy, y + 0.97], FOAM_EDGE);
-      else quad([x + 0.85, sy, y + 0.03], [x + 0.97, sy, y + 0.03], [x + 0.97, sy, y + 0.97], [x + 0.85, sy, y + 0.97], FOAM_EDGE);
+      if (edge === 'n') quad([x + 0.03, sy, y + from], [x + 0.97, sy, y + from], [x + 0.97, sy, y + to], [x + 0.03, sy, y + to], color);
+      else if (edge === 's') quad([x + 0.03, sy, y + 1 - to], [x + 0.97, sy, y + 1 - to], [x + 0.97, sy, y + 1 - from], [x + 0.03, sy, y + 1 - from], color);
+      else if (edge === 'w') quad([x + from, sy, y + 0.03], [x + to, sy, y + 0.03], [x + to, sy, y + 0.97], [x + from, sy, y + 0.97], color);
+      else quad([x + 1 - to, sy, y + 0.03], [x + 1 - from, sy, y + 0.03], [x + 1 - from, sy, y + 0.97], [x + 1 - to, sy, y + 0.97], color);
     };
+    // BUILD 1138 (0x3B): no ripple streak on a tile under a bridge
+    // deck, dock or stepping stone — the structure covers the water
+    // there, and a streak would paint across its base.
+    const noRipple = new Set<number>();
+    for (const t of placedBridgeTiles(world)) noRipple.add(riverTileKey(t.tx, t.ty));
+    for (const t of placedDockTiles(world)) noRipple.add(riverTileKey(t.tx, t.ty));
+    for (const t of placedSteppingStoneTiles(world)) noRipple.add(riverTileKey(t.tx, t.ty));
     for (const d of riverVisuals1134.depths) {
       if (effTerrain(d.x, d.y) !== 'water') continue;
+      // BUILD 1138 (0x3B): sand inset for this tile (0.06..0.32) —
+      // the channel's visible width undulates along its course.
+      // Narrow water halves it: a tile with two or fewer water
+      // neighbours is a one-tile-wide channel, a bend, or an end, so
+      // a full inset on both banks would close the blue to a thread.
+      const landCount = (effTerrain(d.x, d.y - 1) !== 'water' ? 1 : 0)
+        + (effTerrain(d.x, d.y + 1) !== 'water' ? 1 : 0)
+        + (effTerrain(d.x - 1, d.y) !== 'water' ? 1 : 0)
+        + (effTerrain(d.x + 1, d.y) !== 'water' ? 1 : 0);
+      const sandW = riverSandInsetForTile(world, d.x, d.y) * (landCount >= 2 ? 0.5 : 1);
+      const strip = (edge: 'n' | 's' | 'e' | 'w'): void => {
+        edgeStrip(d.x, d.y, edge, 0, sandW, SAND_EDGE);
+        edgeStrip(d.x, d.y, edge, sandW, sandW + 0.12, FOAM_EDGE);
+      };
       // BUILD 1137 (0x3A): no foam on an edge that faces the wedge of
       // a diagonal water link — the corner bridge covers that wedge,
       // so the strip would draw a white rung across the channel and
@@ -1558,10 +1629,10 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
       // channel's outer banks. An edge faces such a wedge exactly when
       // the tile diagonally beyond the edge's neighbour is water.
       const diag = (dx: number, dy: number): boolean => effTerrain(d.x + dx, d.y + dy) === 'water';
-      if (effTerrain(d.x, d.y - 1) !== 'water' && !diag(1, -1) && !diag(-1, -1)) edgeStrip(d.x, d.y, 'n');
-      if (effTerrain(d.x, d.y + 1) !== 'water' && !diag(1, 1) && !diag(-1, 1)) edgeStrip(d.x, d.y, 's');
-      if (effTerrain(d.x - 1, d.y) !== 'water' && !diag(-1, 1) && !diag(-1, -1)) edgeStrip(d.x, d.y, 'w');
-      if (effTerrain(d.x + 1, d.y) !== 'water' && !diag(1, 1) && !diag(1, -1)) edgeStrip(d.x, d.y, 'e');
+      if (effTerrain(d.x, d.y - 1) !== 'water' && !diag(1, -1) && !diag(-1, -1)) strip('n');
+      if (effTerrain(d.x, d.y + 1) !== 'water' && !diag(1, 1) && !diag(-1, 1)) strip('s');
+      if (effTerrain(d.x - 1, d.y) !== 'water' && !diag(-1, 1) && !diag(-1, -1)) strip('w');
+      if (effTerrain(d.x + 1, d.y) !== 'water' && !diag(1, 1) && !diag(1, -1)) strip('e');
       // BUILD 1137 (0x3A): vertical skirt sealing the water/bank seam.
       // The flat water sits at y=0 but the bank's land corners dip
       // below 0, so from an oblique angle the sky showed through the
@@ -1582,6 +1653,23 @@ export function* buildWorldVerticesGen(world: IsoWorld, center: Position, entere
       if (effTerrain(d.x, d.y + 1) !== 'water') skirt(d.x, d.y + 1, d.x + 1, d.y + 1);
       if (effTerrain(d.x - 1, d.y) !== 'water') skirt(d.x, d.y, d.x, d.y + 1);
       if (effTerrain(d.x + 1, d.y) !== 'water') skirt(d.x + 1, d.y, d.x + 1, d.y + 1);
+      // BUILD 1138 (0x3B): ripple — one thin diagonal streak per
+      // water tile, along the main diagonal so streaks align across
+      // tiles into a repeating wave texture (the subtle wave of
+      // reference photo 6). The streak is the tile's depth colour
+      // lightened 12% toward white: it breaks the dead solid blue
+      // without changing the water level (one flat surface, y=0.03,
+      // above the foam/sand at 0.02 and below the decks at 0.06).
+      // Its lightened colour falls outside the 1137 §2 stray-vertex
+      // water-blue range by design, so that assert still proves no
+      // stray full-blue vertices in the 0.002..0.05 band.
+      if (!noRipple.has(riverTileKey(d.x, d.y))) {
+        const ry = waterSurfaceY('water', renderSurfaceElevation(d.x + 0.5, d.y + 0.5)) + 0.03;
+        const rc: Vec3 = [wc[0] + (1 - wc[0]) * 0.12, wc[1] + (1 - wc[1]) * 0.12, wc[2] + (1 - wc[2]) * 0.12];
+        const o = 0.0125 / Math.SQRT2;
+        quad([d.x + 0.02 + o, ry, d.y + 0.02 - o], [d.x + 0.98 + o, ry, d.y + 0.98 - o],
+          [d.x + 0.98 - o, ry, d.y + 0.98 + o], [d.x + 0.02 - o, ry, d.y + 0.02 + o], rc);
+      }
     }
     // Rapids: two short white streaks aligned to the current, offset
     // either side of the centreline, on the steep tiles.

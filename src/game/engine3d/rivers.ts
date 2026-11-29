@@ -948,3 +948,59 @@ export function riverVisuals(world: IsoWorld): RiverVisuals {
   visualsCache.set(world, { fp, visuals });
   return visuals;
 }
+
+// BUILD 1138 (0x3B): sand inset — the channel narrows and widens
+// along its course. A per-tile sand width (0.06..0.32) that varies
+// smoothly downstream: sin of the centreline index (wavelength ~18
+// tiles) with a per-river phase, so the visible blue width undulates
+// instead of reading as a uniform band. Width (shoulder) tiles
+// inherit their parent centreline tile's inset — a width tile is
+// always a ±1 perpendicular offset of its parent (see the widen
+// loop above), so the parent is one of its four orthogonal
+// neighbours. Pure in the world; cached per river fingerprint like
+// riverVisuals (rivers are stamped once at world-gen, so the cache
+// is stable for the world's life). The renderer uses it for the sand
+// strip / foam position on each bank edge.
+const sandInsetCache = new WeakMap<IsoWorld, { fp: string; map: Map<number, number> }>();
+export function riverSandInsetForTile(world: IsoWorld, x: number, y: number): number {
+  const rivers = riversOf(world);
+  const fp = visualsFingerprint(rivers);
+  let entry = sandInsetCache.get(world);
+  if (!entry || entry.fp !== fp) {
+    const map = new Map<number, number>();
+    const tileKey = (tx: number, ty: number): number => (tx + 2048) * 4096 + (ty + 2048);
+    const insetAt = (i: number, phase: number): number =>
+      0.06 + 0.26 * (0.5 + 0.5 * Math.sin(i * (Math.PI * 2 / 18) + phase));
+    rivers.forEach((r, ri) => {
+      const phase = (ri * 2.399963) % (Math.PI * 2);
+      const idxByKey = new Map<string, number>();
+      r.tiles.forEach((t, i) => {
+        idxByKey.set(key(t.x, t.y), i);
+        map.set(tileKey(t.x, t.y), insetAt(i, phase));
+      });
+      for (const t of r.widthTiles ?? []) {
+        let parent = -1;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const pi = idxByKey.get(key(t.x + dx, t.y + dy));
+          if (pi !== undefined) { parent = pi; break; }
+        }
+        // Diagonal runs (BUILD 1138 fix): a width tile is a
+        // perpendicular offset of its centreline step, so on a diagonal
+        // step the parent is diagonally adjacent, not orthogonal.
+        // 126 of 271 width tiles had no orthogonal parent and fell
+        // back to 0.06, pinching the sand band to minimum on every
+        // diagonal run. Search the diagonals before falling back.
+        if (parent < 0) {
+          for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+            const pi = idxByKey.get(key(t.x + dx, t.y + dy));
+            if (pi !== undefined) { parent = pi; break; }
+          }
+        }
+        map.set(tileKey(t.x, t.y), parent >= 0 ? insetAt(parent, phase) : 0.06);
+      }
+    });
+    entry = { fp, map };
+    sandInsetCache.set(world, entry);
+  }
+  return entry.map.get((x + 2048) * 4096 + (y + 2048)) ?? 0.06;
+}
