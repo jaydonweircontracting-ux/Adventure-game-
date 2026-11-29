@@ -197,7 +197,7 @@ const WORLD_TILE_BG: Record<string, string> = { ocean: '#2b2bd9', shore: '#e6d49
 // BUILD 375: single source of truth — the build marker injected into
 // index.html by scripts/prepare-build-entry.cjs. Never hardcode again.
 // BUILD 768: Bundle-owned version marker; don't trust the HTML marker in a cached bundle.
-const BUILD_NUMBER = '1139';
+const BUILD_NUMBER = '1140';
 const DEBUG_REPOSITORY_ASSETS = Object.entries(import.meta.glob<string>('../game sprites/**/*.{png,webp,jpg,jpeg}', { eager: true, import: 'default', query: '?url' }))
   .map(([path, src]) => ({ id: path, path, folder: path.split('/').slice(0, -1).join('/').replace('../', ''), src: String(src), name: path.split('/').pop() || path }))
   .sort((a, b) => a.name.localeCompare(b.name));
@@ -216,6 +216,7 @@ const BUILD_NOTES: Record<string, string> = {
   '1135': 'Under the hood: the game’s own self-checks now find a bridge crossing they can actually build instead of stopping on a river bend blocked by a tree, so the full simulation runs through again. Nothing in the world you play has changed. Everything else works exactly as before.',
   '1136': 'River water now renders on a level surface separate from the sloped banks, removing raised triangular shoreline wedges while preserving the terrain and waterfall effects. Everything else works exactly as before.',
   '1137': 'Rivers now flow as one continuous channel — the water joins smoothly around every bend with no gaps between tiles, so the river reads as a river from above as well as at ground level. Everything else works exactly as before.',
+  '1140': 'FBX thumbnails now use assigned material colours when vertex colours are black and orient FBX previews consistently. Everything else works exactly as before.',
   '1139': 'Camera controls are simpler: horizontal drag turns the view left or right, vertical drag no longer tilts the camera, and the first-person arrow keys move the player instead of starting a tap-to-walk journey. Everything else works exactly as before.',
   '1138': 'Rivers are polished: the water has a subtle ripple, sandy banks line the water’s edge, the channel narrows and widens as it flows, and reeds grow where the grass meets the water — while the waterfalls, rapids, bridges, docks and stepping stones all still work as before. Everything else works exactly as before.',
   '985': '3D mode has natural stylized grass now: tufts of grass grow on grass tiles across the world, and the Build panel has a free Grass item you can place anywhere, even on paths, that never blocks movement and saves with your other placements. The grass has no wind sway yet, since that needs renderer animation. Grass art by StayAtHomeDev (2023, MIT).',
