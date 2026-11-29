@@ -141,6 +141,8 @@ jobs:
         run: node tests/real-game/movement.mjs
       - name: Phone-size generated bridge traversal probe
         run: node tests/real-game/bridge-crossing.mjs
+      - name: First-person and orbit camera control regression test
+        run: node tests/real-game/camera-controls.mjs
       - name: Phone-size generated winding-river screenshot probe
         run: node tests/real-game/natural-river-screenshot.mjs
       - name: Upload real-game screenshots for visual review
@@ -153,6 +155,7 @@ jobs:
             tests/real-game/movement-screenshot.png
             tests/real-game/bridge-crossing-screenshot.png
             tests/real-game/natural-river-screenshot.png
+            tests/real-game/camera-controls-screenshot.png
           if-no-files-found: warn
 
   performance:
