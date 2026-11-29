@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { normalizePbrMaterial } from '../src/game/engine3d/materialRuntime';
 import { extractGltfTextureImages, validAsset } from '../src/game/engine3d/customAssets';
 import { decodedAssetBytes } from '../src/game/engine3d/assetStore';
+import { renderAssetPreview, previewPixelsNear } from '../src/game/engine3d/assetLibrary';
 
 const base = {
   id: 'custom-test', name: 'Textured knight',
@@ -87,4 +88,24 @@ const withMetadata = decodedAssetBytes(parsed!);
 assert.ok(withMetadata > withoutMetadata);
 assert.ok(decodedAssetBytes(animatedTextured!) > decodedAssetBytes(parsed!));
 
-console.log('BUILD 1118 custom asset texture/animation/UV preservation: 22 assertions passed');
+// BUILD 1140: FBX thumbnails use the material base colour when an
+// exporter supplies an all-black vertex-colour attribute.
+const blackVertexFbx = { ...parsed!, colors: new Array(9).fill(0) };
+const materialPreview = renderAssetPreview(blackVertexFbx);
+assert.ok(materialPreview);
+assert.ok(previewPixelsNear(materialPreview!, [102, 51, 26], 2) > 0);
+
+// FBX preview orientation is a quarter-turn from +X to the +Z
+// preview convention; an explicitly rotated OBJ must rasterize
+// to the same pixels, while non-FBX formats remain unrotated.
+const asymmetricPositions = [0, 0, 0, 2, 0, 0, 0, 1, 1];
+const rotatedPositions: number[] = [];
+for (let i = 0; i < asymmetricPositions.length; i += 3) {
+  rotatedPositions.push(asymmetricPositions[i + 2], asymmetricPositions[i + 1], -asymmetricPositions[i]);
+}
+const fbxPreview = renderAssetPreview({ ...parsed!, positions: asymmetricPositions, format: 'fbx' });
+const rotatedObjPreview = renderAssetPreview({ ...parsed!, positions: rotatedPositions, format: 'obj' });
+assert.ok(fbxPreview && rotatedObjPreview);
+assert.deepEqual(Array.from(fbxPreview!.pixels), Array.from(rotatedObjPreview!.pixels));
+
+console.log('BUILD 1140 custom asset preview/material/UV preservation: 28 assertions passed');
