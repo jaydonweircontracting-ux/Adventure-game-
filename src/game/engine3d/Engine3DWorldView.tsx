@@ -90,6 +90,7 @@ import type { SharedEventType } from './memory';
 import { CAMP_SETTLEMENT_ID, advanceLivingWorldDay, forestDensity, freshLivingWorldState, growthFactorAt, livingWorldSummary, loadLivingWorldState, rainfallAt, saveLivingWorldState, soilAt, soilFactorAt, temperatureAt, type LivingWorld3DState } from './livingWorld';
 import { recordAnimalKill, populationFor, populationParamsFor3D, ANIMAL_KINDS_3D } from './ecosystems';
 import { animalActivityFactor, seasonForDay, seasonGrowthFactor, seasonLabel } from './climate';
+import { advancePlayerWarmth, effectivePlayerTemperatureC } from './playerWarmth';
 // BUILD 1068 (0x08): World Simulation Control Center — the panel data +
 // sim-speed model (pure) and the panel component. The view owns the refs;
 // the module formats them, the panel renders them.
@@ -745,6 +746,8 @@ export default function Engine3DWorldView({ onExit, fpAuto = true, hideUi = fals
   // player while a wait runs; waitTimerRef is cleared on cancel, on
   // completion, and on unmount, so a wait can never outlive the view.
   const [clockUi,setClockUi]=useState(loadClock());
+  const [survivalUi,setSurvivalUi]=useState({temperatureC:12,warmth:100});
+  const survivalLastAbsMinuteRef=useRef<number|null>(null);
   const [waitSheetOpen,setWaitSheetOpen]=useState(false);
   const [waitProgress,setWaitProgress]=useState<{done:number;total:number;label:string}|null>(null);
   // BUILD 1057: the founders' camp readout — the REAL stockpile
@@ -1820,6 +1823,22 @@ export default function Engine3DWorldView({ onExit, fpAuto = true, hideUi = fals
   // and Undo stays functional — it is world-level, not an interior edit.
   const [insideHut,setInsideHut]=useState<HutRect|null>(null);
   const insideHutRef=useRef<HutRect|null>(null);
+  // BUILD 1141: player exposure follows the existing 3D clock and climate.
+  // Entering a hut immediately applies its shelter temperature; elapsed
+  // game minutes then warm or cool the player according to that exposure.
+  useEffect(()=>{
+    const absMinute=clockUi.day*1440+clockUi.minutes;
+    const previous=survivalLastAbsMinuteRef.current;
+    const elapsed=previous===null?0:Math.max(0,absMinute-previous);
+    survivalLastAbsMinuteRef.current=absMinute;
+    const world=stateRef.current.world;
+    const outdoor=temperatureAt(world,clockUi.day,Math.round(position.x),Math.round(position.y));
+    const effective=effectivePlayerTemperatureC(outdoor,clockUi.minutes,!!insideHut);
+    setSurvivalUi(current=>({
+      temperatureC:effective,
+      warmth:advancePlayerWarmth(current.warmth,effective,elapsed,!!insideHut),
+    }));
+  },[clockUi.day,clockUi.minutes,position.x,position.y,insideHut]);
   // BUILD 1076 (0x0D area 6): the Build-mode interaction layer lives
   // in buildingInteractions3d.ts — the view builds one context per
   // render and calls in via buildIx. The door/interior transition,
@@ -3550,7 +3569,7 @@ export default function Engine3DWorldView({ onExit, fpAuto = true, hideUi = fals
         while exhausted) — only the long "walk to recover" sentence is
         dropped, so the row still fits on one line; the Sprint icon
         already shows "Tired" while exhausted. */}
-    {!hideUi && <HudStrip message={message} clockUi={clockUi} health={health} staminaUi={staminaUi} sprintingUi={sprintingUi} sprintLatchedUi={sprintLatchedUi} sprintRearmUi={sprintRearmUi} inventory={inventory} campUi={campUi} onInventoryToggle={()=>setInventoryOpen(v=>!v)} onWaitToggle={()=>setWaitSheetOpen(v=>!v)} onSprintPointerDown={(e)=>{sprintPointerIdRef.current=e.pointerId;sprintDownRef.current={t:performance.now(),x:e.clientX,y:e.clientY};sprintHeldRef.current=true;}} onSprintPointerUp={(e)=>releaseSprintPointer(sprintCtx,e.pointerId,e.clientX,e.clientY,true)} onSprintPointerCancel={(e)=>releaseSprintPointer(sprintCtx,e.pointerId,e.clientX,e.clientY,false)} />}
+    {!hideUi && <HudStrip message={message} clockUi={clockUi} survivalTemperatureC={survivalUi.temperatureC} warmth={survivalUi.warmth} health={health} staminaUi={staminaUi} sprintingUi={sprintingUi} sprintLatchedUi={sprintLatchedUi} sprintRearmUi={sprintRearmUi} inventory={inventory} campUi={campUi} onInventoryToggle={()=>setInventoryOpen(v=>!v)} onWaitToggle={()=>setWaitSheetOpen(v=>!v)} onSprintPointerDown={(e)=>{sprintPointerIdRef.current=e.pointerId;sprintDownRef.current={t:performance.now(),x:e.clientX,y:e.clientY};sprintHeldRef.current=true;}} onSprintPointerUp={(e)=>releaseSprintPointer(sprintCtx,e.pointerId,e.clientX,e.clientY,true)} onSprintPointerCancel={(e)=>releaseSprintPointer(sprintCtx,e.pointerId,e.clientX,e.clientY,false)} />}
     {/* BUILD 1056: wait sheet — the 2D wait options on the 3D clock.
         A centred panel (the sheet covers the canvas, so taps land on it,
         not the field). The progress panel shows the live clock as it
