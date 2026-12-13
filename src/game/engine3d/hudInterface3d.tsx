@@ -301,6 +301,8 @@ export interface HudCampUi { wood: number; stone: number; food: number; grain: n
 export interface HudStripProps {
   message: string;
   clockUi: DayClock;
+  survivalTemperatureC: number;
+  warmth: number;
   health: number;
   staminaUi: StaminaState;
   sprintingUi: boolean;
@@ -316,7 +318,7 @@ export interface HudStripProps {
 }
 
 export function HudStrip(props: HudStripProps) {
-  const { message, clockUi, health, staminaUi, sprintingUi, sprintLatchedUi, sprintRearmUi, inventory, campUi, onInventoryToggle, onWaitToggle, onSprintPointerDown, onSprintPointerUp, onSprintPointerCancel } = props;
+  const { message, clockUi, survivalTemperatureC, warmth, health, staminaUi, sprintingUi, sprintLatchedUi, sprintRearmUi, inventory, campUi, onInventoryToggle, onWaitToggle, onSprintPointerDown, onSprintPointerUp, onSprintPointerCancel } = props;
   return (
     <div data-testid="hud-text" style={{position:'absolute',left:10,bottom:10,maxWidth:260,padding:'6px 10px',borderRadius:8,background:'#14241ddf',color:'#fff',fontSize:12}}>
       <div title={message} style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',maxWidth:240}}>{message}</div>
@@ -325,6 +327,7 @@ export function HudStrip(props: HudStripProps) {
           format as the 2D game minus the year (the 3D clock has none).
           Lives in the HUD strip, so Hide UI hides it with the rest. */}
       <div style={{marginTop:2,display:'flex',alignItems:'center',gap:6}}><span data-testid="clock-readout" style={{fontWeight:700}}>🕐 {formatDayClock(clockUi)}</span><span data-testid="season-readout" style={{fontWeight:700}}>{SEASON_EMOJI[seasonForDay(clockUi.day)]} {seasonLabel(seasonForDay(clockUi.day))}</span><button type="button" data-testid="wait-open" aria-label="Wait" onClick={onWaitToggle} style={{padding:'2px 8px',border:'1px solid #c4d1bd',borderRadius:6,background:'#22392d',color:'#fff',fontWeight:700,fontSize:11,lineHeight:1.4}}>⏳ Wait</button></div>
+      <div data-testid="survival-warmth" style={{marginTop:2,display:'flex',alignItems:'center',gap:7}}>🌡 {Math.round(survivalTemperatureC)}°C <span>Warmth {Math.round(warmth)}%</span><span style={{display:'inline-block',width:58,height:7,borderRadius:4,background:'#3a4a3f',overflow:'hidden'}}><span style={{display:'block',width:Math.round(warmth)+'%',height:'100%',background:warmth<25?'#c0392b':warmth<55?'#d99a38':'#5fbf6f'}} /></span>{warmth<25?' · Freezing':warmth<50?' · Cold':''}</div>
       <div style={{marginTop:2}}>HP {health}/100<div style={{display:'inline-block',width:80,height:8,marginLeft:6,borderRadius:4,background:'#3a4a3f',verticalAlign:'middle',overflow:'hidden'}}><div data-testid="hp-bar" style={{width:health+'%',height:'100%',background:'#5fbf6f'}} /></div></div>
       <div style={{marginTop:2}}>Stamina {Math.round(staminaUi.stamina)}/100<div style={{display:'inline-block',width:100,height:8,marginLeft:6,borderRadius:4,background:'#3a4a3f',verticalAlign:'middle',overflow:'hidden'}}><div data-testid="sprint-stamina-bar" style={{width:Math.round(staminaUi.stamina)+'%',height:'100%',background:staminaUi.exhausted?'#c0392b':'#5fbf6f'}} /></div>{staminaUi.exhausted?' · Tired':''}</div>
       {/* BUILD 1028: the Sprint control is a SMALL icon at the bottom
